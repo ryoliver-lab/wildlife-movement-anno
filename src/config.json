@@ -32,33 +32,15 @@
         "run": 1
       },
       {
-        "name": "projects/covid-mvmnt-2024-440720/assets/ml_hfp_cogs",
-        "band": "mlHFI_prediction",
-        "colname": "ml_hfp",
+        "name": "projects/covid-mvmnt-2024-440720/assets/temp_max_DOY_1950_1980",
+        "band": "temp_lt_max_avg",
+        "colname": "temp_lt_max_avg",
         "run": 1
       },
       {
-        "name": "MODIS/MOD09GA_006_NDVI",
-        "band": "NDVI",
-        "colname": "ndvi",
-        "run": 1
-      },
-      {
-        "name": "ECMWF/ERA5_LAND/HOURLY",
-        "band": "total_precipitation_hourly",
-        "colname": "precip",
-        "run": 1
-      },
-      {
-        "name": "projects/HII/v1/hii",
-        "band": "hii",
-        "colname": "hfp",
-        "run": 1
-      },
-      {
-        "name": "COPERNICUS/DEM/GLO30_2024_1",
-        "band": "DEM",
-        "colname": "elev",
+        "name": "projects/covid-mvmnt-2024-440720/assets/temp_min_DOY_1950_1980",
+        "band": "temp_lt_min_avg",
+        "colname": "temp_lt_min_avg",
         "run": 1
       }
     ]

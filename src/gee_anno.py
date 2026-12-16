@@ -158,7 +158,7 @@ for group in groups:
   # does not exist in the dataset.
   assert ptsGrp.size().getInfo() > 0, "No points in group. Cannot execute annotation."
 
-  if assetType == 'IMAGE': # examples: layer: temp_lt_avg, temp_lt_sd
+  if assetType == 'IMAGE': # examples: layer: temp_lt_avg, temp_lt_sd # TODO: remove this comment since we are not moving forward with these single image annotations & instead using ImageCollection for temp min/max avg & SD
     # Note that the band is selected above, when loading the layer
     anno = layer.reduceRegions(
       reducer = ee.Reducer.first().setOutputs([_col_name]),
@@ -171,7 +171,7 @@ for group in groups:
     
     # reduce bounds of layer in different ways depending on if
     # collection is a mosaic or a true imageCollection
-    if _col_name == "elev": # do not include temp_lt_avg or temp_lt_sd here bc these are Images not ImageCollections
+    if _col_name == "elev": # do not include temp_lt_avg or temp_lt_sd here bc these are Images not ImageCollections # TODO: remove this comment since we are not moving forward with these single image annotations & instead using ImageCollection for temp min/max avg & SD
       layerReducedToBounds = layer.clip(ptsGrpBounds)
       # if annotating with mosaic layer, execute similar reduceRegions operation
       # as done for single image, but adjusted for mosaic
@@ -186,7 +186,7 @@ for group in groups:
       
       ptsGrp = ptsGrp.map(add_milli)
 
-      # If processing hourly layers, which we only do for temp and precip,
+      # If processing hourly layers, which we only do for concurrent temp and precip,
       # reduce the amount of images compared to each location by filtering to only hourly 
       # images 2 hours (7,200,000 milliseconds) prior to min time_start and 2 hours after the max 
       # time_end of the chunk of event points. Could use 1 hour but using safer buffer.
@@ -206,24 +206,55 @@ for group in groups:
         # images so this layer is already fast
         layerReducedToBounds = layerReducedToBounds.map(add_end_prop)
 
-      # Define a filter operation to keep only the ImageCollection images with 
-      # temporal ranges that include the timestamp of the points.
-      filter = ee.Filter.And(
-                ee.Filter.lessThanOrEquals(leftField = 'system:time_start',
-                                            rightField = _colMillis),
-                ee.Filter.greaterThan(leftField = 'system:time_end',
-                                      rightField = _colMillis))
-      
-      # apply the temporal filter to output a feature collection where each point
-      # has a new property called "features" that contains a list of all images that
-      # match temporally.
-      joined = ee.Join.saveAll('features').apply(layerReducedToBounds, ptsGrp, filter)
-      #print(joined.size().getInfo())
+      if _col_name in ("temp_lt_max_avg", "temp_lt_min_avg"):
+        # for temp min/max long-term avg and SD, the temporal filter needs to include images within
+        #  1 week prior to DOY through 1 week after DOY for all years 1950-1980 
+        reducer = ee.Reducer.mean().combine(ee.Reducer.stdDev(),
+                                           # pass same input to both mean and stdDev functions 
+                                            sharedInputs = True)
+        proj = layerReducedToBounds.first().projection()
 
-      # assert that the size of joined is > 0
-      #assert joined.size().getInfo() > 0, "Data after filtering is of size 0"
-      
-      anno = joined.map(select_band).flatten()
+        def add_stats(pt):
+            date = ee.Date(pt.get(_colMillis))
+            # band names for the 15 days centered on the point
+            names = ee.List.sequence(-7, 7).map(lambda i: ee.String('DOY_').cat(
+                date.advance(i, 'day').getRelative('day', 'year').add(1).format('%d')))
+
+            def window_stats(img):
+                window = img.select(img.bandNames().filter(ee.Filter.inList('item', names)))
+                return window.reduce(reducer)  # bands: mean, stdDev
+
+            # average each statistic across years, then sample the point
+            # note: using reduceRegion instead of reduceRegions because sep calculations per point
+            stats = layerReducedToBounds.map(window_stats).mean().reduceRegion(reducer = ee.Reducer.first(), 
+                                                                               geometry = pt.geometry(), 
+                                                                               crs = proj)
+
+            return pt.set(stats)
+
+        # anno is a featureCollection, just like the alternative annotation path for regular layers
+        # but this wraps 2 layers: mean and stdDev
+        anno = ptsGrp.map(add_stats)
+              
+      else:
+        # Define a filter operation to keep only the ImageCollection images with 
+        # temporal ranges that include the timestamp of the points.
+        filter = ee.Filter.And(
+                  ee.Filter.lessThanOrEquals(leftField = 'system:time_start',
+                                              rightField = _colMillis),
+                  ee.Filter.greaterThan(leftField = 'system:time_end',
+                                        rightField = _colMillis))
+        
+        # apply the temporal filter to output a feature collection where each point
+        # has a new property called "features" that contains a list of all images that
+        # match temporally.
+        joined = ee.Join.saveAll('features').apply(layerReducedToBounds, ptsGrp, filter)
+        #print(joined.size().getInfo())
+
+        # assert that the size of joined is > 0
+        #assert joined.size().getInfo() > 0, "Data after filtering is of size 0"
+        
+        anno = joined.map(select_band).flatten()
 
   # if the asset type is neither IMAGE nor IMAGE_COLLECTION
   # Note: this catch is redundant, can remove
