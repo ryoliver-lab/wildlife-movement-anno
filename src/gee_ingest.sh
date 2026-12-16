@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Overall Script Function:
-# 1. evaluates the command run in wf-mosey_env.sh with args for where to find the db,
+# 1. evaluates the command run in workflow.sh with args for where to find the db,
 #     where to output the CSV's to, and where to send them within GEE
 # 2. downloads trimmed event data from the processed_data dir in this repo to local CSVs, with some processing:
 #       - renames event_id to anno_id

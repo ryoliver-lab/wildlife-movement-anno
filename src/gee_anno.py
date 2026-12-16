@@ -207,36 +207,51 @@ for group in groups:
         layerReducedToBounds = layerReducedToBounds.map(add_end_prop)
 
       if _col_name in ("temp_lt_max_avg", "temp_lt_min_avg"):
-        # for temp min/max long-term avg and SD, the temporal filter needs to include images within
-        #  1 week prior to DOY through 1 week after DOY for all years 1950-1980 
+        # for temp min/max long-term avg and SD, the temporal filter needs to include bands within
+        # 1 week prior to DOY through 1 week after DOY for all years 1950-1980 
         reducer = ee.Reducer.mean().combine(ee.Reducer.stdDev(),
-                                           # pass same input to both mean and stdDev functions 
+                                           # pass same input to both functions for mean & stdDev 
                                             sharedInputs = True)
-        proj = layerReducedToBounds.first().projection()
 
-        def add_stats(pt):
-            date = ee.Date(pt.get(_colMillis))
+        # define function that will be iterated over each point in the group
+        def add_stats(point, 
+                      proj = layerReducedToBounds.first().projection(),
+                      reducer = reducer):
+
+            date = ee.Date(point.get(_colMillis))
+
             # band names for the 15 days centered on the point
             names = ee.List.sequence(-7, 7).map(lambda i: ee.String('DOY_').cat(
                 date.advance(i, 'day').getRelative('day', 'year').add(1).format('%d')))
 
-            def window_stats(img):
-                window = img.select(img.bandNames().filter(ee.Filter.inList('item', names)))
-                return window.reduce(reducer)  # bands: mean, stdDev
+            # define function to apply the reducer (2 calculations) across the bands subset
+            def window_stats(image, 
+                             reducer = reducer):
 
-            # average each statistic across years, then sample the point
-            # note: using reduceRegion instead of reduceRegions because sep calculations per point
+                window = image.select(image.bandNames().filter(ee.Filter.inList('item', names)))
+                image_2bands = window.reduce(reducer)
+
+                return image_2bands
+
+            # define a dictionary of the average across all the matching 15-day windows for that point
+            # within the 31 years of 1950-1980
+            # note: using reduceRegion instead of reduceRegions because separate calculations per point
             stats = layerReducedToBounds.map(window_stats).mean().reduceRegion(reducer = ee.Reducer.first(), 
-                                                                               geometry = pt.geometry(), 
+                                                                               geometry = point.geometry(), 
                                                                                crs = proj)
 
-            return pt.set(stats)
+            # append the 2 long-term stats from the dictionary to the point feature
+            point_w_stats = point.set(stats)
 
-        # anno is a featureCollection, just like the alternative annotation path for regular layers
-        # but this wraps 2 layers: mean and stdDev
+            return point_w_stats
+
+        # the output anno is a featureCollection, just like the alternative annotation path for regular 
+        # ImageCollection layers
+        # but this wraps 2 layers: mean and stdDev, so appending 2 columns to all points in the group
         anno = ptsGrp.map(add_stats)
               
-      else:
+      # for all other ImageCollection layers that are not the long-term temp min/max avg or SD...
+      else: 
         # Define a filter operation to keep only the ImageCollection images with 
         # temporal ranges that include the timestamp of the points.
         filter = ee.Filter.And(
@@ -256,8 +271,7 @@ for group in groups:
         
         anno = joined.map(select_band).flatten()
 
-  # if the asset type is neither IMAGE nor IMAGE_COLLECTION
-  # Note: this catch is redundant, can remove
+  # if the asset type is neither IMAGE nor IMAGE_COLLECTION...
   else:
     sys.exit(f"Invalid asset type: {assetType}")
   

@@ -1,25 +1,8 @@
 #!/bin/bash
 
-#----
-#---- Downloads annotated data from GCS and imports into local database
-#----
+# Downloads annotated data from GCS and imports into local database
 
-#eval "$(docopts -h - : "$@" <<EOF
-#Usage: import_anno.sh [options] <argv> ...
-#Options:
-#			--help     Show help options.
-#			--version  Print program version.
-#			--table=<table>    Table to load the annotations into. Matches using event_id.
-#			--clean=<clean>   If true, deletes intermediate csv files. defaults to true.
-#----
-#import_anno.sh 0.1
-#EOF
-#)"
-
-# gcsOutURL=${argv[0]}
-# annoP=${argv[1]}
-# db=${argv[2]}
-# change syntax for bash instead of zsh
+# use zsh syntax
 gcsOutURL=$1
 annoP=$2
 db=$3
@@ -28,16 +11,9 @@ echo gcsOutURL: $gcsOutURL
 echo annoP: $annoP
 echo db: $db
 
-#TODO: pass in as a single value, not an array. For multiple, use envs.csv
-#envs=(${argv[3]})
-
-#Set defaults
+# Set defaults # TODO: determine if this code is necessary or should be here?
 [[ -z "$table" ]] && table="event"
 [[ -z "$clean" ]] && clean="false"
-
-# echo $gcsOutURL
-# echo $annoP
-# echo $db
 
 #TODO: pass in "rollback", if true, set endTx=rollback. else if empty endTx=commit
 endTx=commit
@@ -75,10 +51,6 @@ print(' '.join(colnames))
 
 echo $colnames[@]
 
-#envs.csv
-#envs=($(mlr --csv --opprint filter '$run == 1' then cut -f env_id ctfs/env.csv | tail -n +2))
-#colnames=($(mlr --csv --opprint filter '$run == 1' then cut -f col_name ctfs/env.csv | tail -n +2))
-
 #Remove \r suffix
 #NOTE: I don't think I need these anymore when using zsh
 # studyIds=( ${studyIds[@]%$'\r'} )
@@ -104,14 +76,11 @@ do
 		annoPF=$annoP/${annoN}.csv
 		gcsCSV=$gcsOutURL/${annoN}/${annoN}.csv
 
-		#check here if file exists and skip if it doesn't exist
-		#https://stackoverflow.com/questions/48676712/how-to-check-if-any-given-object-exist-in-google-cloud-storage-bucket-through-ba
-		
-		#It seems zsh attemps to expand the * before sending to gsutil.
-		# Wrap this in '' so that shell will not expand it
+		# It seems zsh attemps to expand the * before sending to gcloud.
+		# Wrap this in quotes so that shell will not expand it
 		gcloud storage ls "$gcsOutURL/${annoN}/${annoN}_*.csv"
 
-		return_value=$? #returns 0 if files exist, 1 if there are no results
+		return_value=$? # returns 0 if files exist, 1 if there are no results
 
 		if [ $return_value = 1 ]; then
 			echo "$gcsCSV does not exist. Skipping."
@@ -154,7 +123,7 @@ do
 			# from temp_annotated t
 			# where t.anno_id = ${table}.animals_id_unique;
 			
-			# TODO: it is safter to set "" to null in temp table
+			# TODO: it is safer to set "" to null in temp table
 			#   This is because any function applied to the value might return 0 for ""
 			update $table set ${colnames[$i]} = NULL where ${colnames[$i]}='';
 

@@ -67,6 +67,7 @@ export gcsOutURL=gs://${gcsBucket}/${gcsOutP} #This is the url to the output fol
 export groupSize=$(python3 -c "import json; print(json.load(open('config.json'))['gee']['groupSize'])")
 
 # send csv files to GCS & GEE ingest_GEE dir
+# TODO: determine if we need the name of the session (first arg)
 bash ./gee_ingest.sh trial_1 $geePtsP $gcsInURL $csvP $groupSize
 
 # check for running or queued ingest tasks at an interval, units = seconds
