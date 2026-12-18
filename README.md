@@ -6,10 +6,32 @@ Annotate wildlife movement tracks with environmental layers from Google Earth En
 
 ### GEE Project Setup
 
-- Create GEE project.
-  - Add a service account key: In the [Google Cloud Console](https://console.cloud.google.com), navigate to the Service Accounts tab in the left panel, then click the email for the service account. Select the Keys tab and select "Add key" and download the json file. See [Google's documentation](https://cloud.google.com/iam/docs/keys-create-delete#creating). This key allows for authentication within scripts without user input.
-  - Add permission to access project's assets: In the console, navigate to the Service Account tab in the left panel and click the email for the service account. Select the Permissions tab, then select Manage Access. Add a role for `Earth Engine Resource Admin`
-- Create a bucket in [Google Cloud Storage](https://console.cloud.google.com/storage)
+**1. Create a Google Cloud project in the console**
+
+  - Optional: see [Google's documentation](https://docs.cloud.google.com/resource-manager/docs/creating-managing-projects)
+  - Navigate to the [console resource manager page](https://console.cloud.google.com/cloud-resource-manager?start_index=1&walkthrough_id=resource-manager--create-project) and select Create Project 
+  - Under Organization select `ucsb.edu`
+  
+**2. Create a Google Cloud Console billing account**
+
+  - Optional: see [Google's documentation](https://docs.cloud.google.com/billing/docs/how-to/create-billing-account)
+  - Navigate [here](https://console.cloud.google.com/billing) and select Create Account
+    - Create an `individual` account rather than a `business` account
+    - Note: Your credit card will not be charged as long as you stay within your free storage and compute limits.
+  - Link the project to the billing account 
+  - Recommended: [Set up a $1 budget alert](https://docs.cloud.google.com/billing/docs/how-to/create-billing-account#set-up-budgets) to track your spending so you never get charged any significant amount
+  
+**3. Create a service account associated with your new project**
+
+**4. Add a service account key**
+
+  - In the [Google Cloud Console](https://console.cloud.google.com), navigate to the Service Accounts tab in the left panel, then click the email for the service account. Select the Keys tab and select "Add key" and download the json file. See [Google's documentation](https://cloud.google.com/iam/docs/keys-create-delete#creating). This key allows for authentication within scripts without user input. You can only download a key one time, so pay attention to where you store the file.
+  
+**5. Add permission to access project's assets**
+
+ - In the console, navigate to the Service Account tab in the left panel and click the email for the service account. Select the Permissions tab, then select Manage Access. Add a role for `Earth Engine Resource Admin`
+ 
+**6.  Create a bucket in [Google Cloud Storage](https://console.cloud.google.com/storage)**
   - Create two subdirectories, one for storing GPS data pre-annotation, and the other for storing the annotated GPS data
   - Add roles for your bucket: On the homepage for your bucket, navigate to the Permissions tab and select Grant Access. Enter your service account email in the box labeled "New principals" and assign the following four roles: `Storage Admin`, `Storage Object Admin`, `Storage Object Creator`, `Storage Object Viewer`
 
