@@ -11,22 +11,17 @@ import glob
 import time
 import datetime
 
-# for testing:
+# for testing: define variables here that would be normally
+# defined by args passed with calling this script in workflow.sh
+# meaning do not run the chunk after that uses sys.arg if using 
+# this chunk instead
 # os.chdir('src/anno')
-#_datP = "projects/covid-mvmnt-2024-440720/assets/mortality/Lynx"
-#_outP = "annotated_mortality_testing/Capreolus_hfp"
-#_outP = "annotated_mortality_testing/Capreolus_elev"
-#_outP = "annotated_mortality_testing/Lynx_tmax"
-#_gen = "Lynx"
-#_env_id = "projects/HII/v1/hii"
-#_env_id = "COPERNICUS/DEM/GLO30"
-#_env_id = "ECMWF/ERA5/DAILY"
-#_col_name = "hfp"
-#_col_name = "elev"
-#_col_name = "tmax"
-#_band = "hii"
-#_band = "DEM"
-#_band = "maximum_2m_air_temperature"
+#_datP = "projects/covid-mvmnt-2024-440720/assets/mortality/Sus"
+#_outP = "annotated_sample/Sus_temp_lt_max_avg"
+#_gen = "Sus"
+#_env_id = "projects/covid-mvmnt-2024-440720/assets/temp_max_DOY_1950_1980"
+#_col_name = "temp_lt_max_avg"
+#_band = "temp_lt_max_avg"
 
 # store args as variables, starting at 1 index because 0 index is script name
 _datP = sys.argv[1]
@@ -214,9 +209,9 @@ for group in groups:
                                             sharedInputs = True)
 
         # define function that will be iterated over each point in the group
-        def add_stats(point, 
-                      proj = layerReducedToBounds.first().projection(),
-                      reducer = reducer):
+        def add_stats(point,
+              proj = layerReducedToBounds.first().projection(),
+              reducer = reducer):
 
             date = ee.Date(point.get(_colMillis))
 
@@ -224,32 +219,32 @@ for group in groups:
             names = ee.List.sequence(-7, 7).map(lambda i: ee.String('DOY_').cat(
                 date.advance(i, 'day').getRelative('day', 'year').add(1).format('%d')))
 
-            # define function to apply the reducer (2 calculations) across the bands subset
-            def window_stats(image, 
-                             reducer = reducer):
-
+            def window_stats(image, reducer = reducer):
                 window = image.select(image.bandNames().filter(ee.Filter.inList('item', names)))
-                image_2bands = window.reduce(reducer)
+                return window.reduce(reducer)  # bands: mean, stdDev
 
-                return image_2bands
+            # rename bands based on _col_name
+            if _col_name == "temp_lt_max_avg":
+                new_names = ['temp_lt_max_avg', 'temp_lt_max_sd']
+            elif _col_name == "temp_lt_min_avg":
+                new_names = ['temp_lt_min_avg', 'temp_lt_min_sd']
+            else:
+                new_names = ['mean', 'stdDev']  # fallback: keep default names
 
-            # define a dictionary of the average across all the matching 15-day windows for that point
-            # within the 31 years of 1950-1980
-            # note: using reduceRegion instead of reduceRegions because separate calculations per point
-            stats = layerReducedToBounds.map(window_stats).mean().reduceRegion(reducer = ee.Reducer.first(), 
-                                                                               geometry = point.geometry(), 
-                                                                               crs = proj)
+            stats = (layerReducedToBounds.map(window_stats).mean()
+                    .select(['mean', 'stdDev'], new_names)
+                    .reduceRegion(reducer = ee.Reducer.first(),
+                                  geometry = point.geometry(),
+                                  crs = proj))
 
-            # append the 2 long-term stats from the dictionary to the point feature
-            point_w_stats = point.set(stats)
-
-            return point_w_stats
+            return point.set(stats)
 
         # the output anno is a featureCollection, just like the alternative annotation path for regular 
         # ImageCollection layers
         # but this wraps 2 layers: mean and stdDev, so appending 2 columns to all points in the group
         anno = ptsGrp.map(add_stats)
-              
+        #test = pd.DataFrame([f['properties'] for f in anno.getInfo()['features']])
+
       # for all other ImageCollection layers that are not the long-term temp min/max avg or SD...
       else: 
         # Define a filter operation to keep only the ImageCollection images with 
@@ -279,12 +274,20 @@ for group in groups:
   # note: these will still show up in the DB as NA (since the join later with the existing 
   # event table will not include these event IDs) but may as well not save these rows to CSV...
   anno = anno.sort('anno_id').filter(ee.Filter.notNull([_col_name]))
-  
+  # test = pd.DataFrame([f['properties'] for f in anno.getInfo()['features']])
+
   # remove negative erroneous values (0's are retained)
   if _col_name != "ndvi":
     anno = anno.filter(ee.Filter.gte(_col_name, 0))
   
   fileN = f'{_gen}_{_col_name}_{group}'
+
+  # define the columns to retain, giving special attention to retain 
+  # the stdev col if doing the long-term temp min/max avg annotation
+  selectors = ['anno_id', _col_name]
+  if _col_name in ('temp_lt_max_avg', 'temp_lt_min_avg'):
+      sd_col = _col_name.replace('_avg', '_sd')
+      selectors.append(sd_col)
 
   task = ee.batch.Export.table.toCloudStorage(
           collection = anno,
@@ -292,7 +295,7 @@ for group in groups:
           bucket = _bucket,
           fileNamePrefix = os.path.join(_outP, fileN),
           fileFormat = 'csv',
-          selectors = ['anno_id', _col_name]
+          selectors = selectors
           )
   
   print("Starting task")
