@@ -65,7 +65,7 @@ export groupSize=$(python3 -c "import json; print(json.load(open('config.json'))
 bash ./gee_ingest.sh $geePtsP $gcsInURL $csvP $groupSize
 
 # check for running or queued ingest tasks at an interval, units = seconds
-checkInterval=60
+checkInterval=600
 while [ $(earthengine --service_account_file="$sak" task list | grep -e "RUNNING" -e "READY" | wc -l) -gt 0 ]; do
     echo "Tasks still running or queued at $(date)"
     sleep $checkInterval
@@ -77,7 +77,7 @@ chmod +x gee_anno.py
 bash ./anno_gee.sh $geePtsP $gcsOutP 
 
 # check for running or queued annotation tasks
-checkInterval=60
+checkInterval=3600
 while [ $(earthengine --service_account_file="$sak" task list | grep -e "RUNNING" -e "READY" | wc -l) -gt 0 ]; do
     echo "Tasks still running or queued at $(date)"
     sleep $checkInterval
