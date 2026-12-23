@@ -7,9 +7,10 @@
   "paths": {
     "conda_env": "anno_env",
     "wd": "/app",
-    "db": "/app/data/mortality_0927.db",
-    "input_dir": "ingest_gee_mortality_1005",
-    "output_dir": "annotated_mortality_1005",
+    "db": "/app/data/sample_points.db",
+    "table": "event",
+    "input_dir": "ingest_gee_sample",
+    "output_dir": "annotated_sample",
     "key_file": "/app/covid-mvmnt-2024-key-file.json",
     "genera_path": "/app/ctfs/genus.txt",
     "csvP": "/app/gee_data/csvs_gee_ingest",
@@ -25,12 +26,6 @@
     "groupSize" : 10000,
 
     "collections": [
-      {
-        "name": "ECMWF/ERA5_LAND/HOURLY",
-        "band": "temperature_2m",
-        "colname": "temp",
-        "run": 1
-      },
       {
         "name": "projects/covid-mvmnt-2024-440720/assets/temp_max_DOY_1950_1980",
         "band": "temp_lt_max_avg",

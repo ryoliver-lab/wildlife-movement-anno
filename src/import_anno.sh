@@ -2,26 +2,28 @@
 
 # Downloads annotated data from GCS and imports into local database
 
-# use zsh syntax
-gcsOutURL=$1
-annoP=$2
-db=$3
+# if a /r follows the args (which can be a relic of OS)
+# then remove it (works in both zsh and bash)
+gcsOutURL=${1%$'\r'}
+annoP=${2%$'\r'}
+db=${3%$'\r'}
+table=${4%$'\r'}
 
 echo gcsOutURL: $gcsOutURL
 echo annoP: $annoP
 echo db: $db
+echo table: $table
 
-# Set defaults # TODO: determine if this code is necessary or should be here?
-[[ -z "$table" ]] && table="event"
+# Set default for if should remove tmp files after download from GCS 
 [[ -z "$clean" ]] && clean="false"
 
-#TODO: pass in "rollback", if true, set endTx=rollback. else if empty endTx=commit
 endTx=commit
-#endTx=rollback
+#endTx=rollback # for testing
 		
 mkdir -p $annoP
 
-#---- Load variables from control files
+# Load variables from config and genera file that was 
+# created by workflow.sh based on contents of DB
 
 export genus=($(python3 -c "
 with open('$genera_path', 'r') as f:
@@ -51,11 +53,6 @@ print(' '.join(colnames))
 
 echo $colnames[@]
 
-#Remove \r suffix
-#NOTE: I don't think I need these anymore when using zsh
-# studyIds=( ${studyIds[@]%$'\r'} )
-# envs=( ${envs[@]%$'\r'} )
-# colnames=( ${colnames[@]%$'\r'} )
 
 for gen in "${genus[@]}"
 do
@@ -95,13 +92,9 @@ do
     awk '(NR == 1) || (FNR > 1)' $annoP/${annoN}_*.csv > $annoPF
     
 		echo Updating the database...
-		#Note that .import loads empty fields in csv as "", not NULL
+		# Note that .import loads empty fields in csv as "", not NULL
 		# So need to explicitly set these as null after loading
-		# 
-		#Below it is very important for EOF to have tabs instead of spaces
-		#Can't get rstudio to insert tabs instead of spaces
-		#So any change to the tabs in the here file need to redo tabs in sublime text
-		# Open in Sublime Text. Click on "Tab Size: X" bottom right. Select "convert indentation to tabs"
+		# Below it is very important for EOF to have tabs instead of spaces
 		
     #annoying but syntax highlighting does not like the set syntax
 		
@@ -132,7 +125,7 @@ do
 			${endTx};
 		EOF
     
-		#---- Cleanup
+		# Cleanup
 		
     if [ $clean = "true" ]; then
       echo "Deleting temporary csv files."

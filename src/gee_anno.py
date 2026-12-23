@@ -11,10 +11,11 @@ import glob
 import time
 import datetime
 
-# for testing: define variables here that would be normally
+# FOR TESTING: define variables here that would be normally
 # defined by args passed with calling this script in workflow.sh
 # meaning do not run the chunk after that uses sys.arg if using 
 # this chunk instead
+
 # os.chdir('src/anno')
 #_datP = "projects/covid-mvmnt-2024-440720/assets/mortality/Sus"
 #_outP = "annotated_sample/Sus_temp_lt_max_avg"
@@ -24,12 +25,12 @@ import datetime
 #_band = "temp_lt_max_avg"
 
 # store args as variables, starting at 1 index because 0 index is script name
-_datP = sys.argv[1]
-_outP = sys.argv[2]
-_gen = sys.argv[3]
-_env_id = sys.argv[4]
-_col_name = sys.argv[5]
-_band = sys.argv[6]
+_datP = sys.argv[1].rstrip('\r')
+_outP = sys.argv[2].rstrip('\r')
+_gen = sys.argv[3].rstrip('\r')
+_env_id = sys.argv[4].rstrip('\r')
+_col_name = sys.argv[5].rstrip('\r')
+_band = sys.argv[6].rstrip('\r')
 
 t0 = time.time()
 
@@ -153,7 +154,7 @@ for group in groups:
   # does not exist in the dataset.
   assert ptsGrp.size().getInfo() > 0, "No points in group. Cannot execute annotation."
 
-  if assetType == 'IMAGE': # examples: layer: temp_lt_avg, temp_lt_sd # TODO: remove this comment since we are not moving forward with these single image annotations & instead using ImageCollection for temp min/max avg & SD
+  if assetType == 'IMAGE':
     # Note that the band is selected above, when loading the layer
     anno = layer.reduceRegions(
       reducer = ee.Reducer.first().setOutputs([_col_name]),
@@ -166,7 +167,7 @@ for group in groups:
     
     # reduce bounds of layer in different ways depending on if
     # collection is a mosaic or a true imageCollection
-    if _col_name == "elev": # do not include temp_lt_avg or temp_lt_sd here bc these are Images not ImageCollections # TODO: remove this comment since we are not moving forward with these single image annotations & instead using ImageCollection for temp min/max avg & SD
+    if _col_name == "elev":
       layerReducedToBounds = layer.clip(ptsGrpBounds)
       # if annotating with mosaic layer, execute similar reduceRegions operation
       # as done for single image, but adjusted for mosaic

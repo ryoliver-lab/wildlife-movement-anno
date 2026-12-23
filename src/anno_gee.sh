@@ -1,4 +1,4 @@
-# Runs annotation script for each study in study.csv and environmental variable 
+# Runs annotation script for each genus and environmental variable 
 # in envs array
 
 #argv[0]  <geePtsP> Folder holding the gee point datasets
@@ -21,8 +21,8 @@
 # geePtsP=${argv[0]}
 # gcsOutP=${argv[1]}
 # change syntax for bash instead of zsh
-geePtsP=$1
-gcsOutP=$2
+geePtsP=${1%$'\r'}
+gcsOutP=${2%$'\r'}
 # geePtsp=$geePtsP
 # gcsOutP=$gcsOutP
 #TODO: make this an optional argument. If passed in, don't read envs.csv
@@ -107,7 +107,6 @@ do
     out=$gcsOutP/${gen}_${colnames[$i]} #do not include url, bucket, or file extension
     
     echo Annotating "env: ${envs[$i]}, band: ${bands[$i]}, col name: ${colnames[$i]}"
-    # $MOSEYENV_SRC/gee_anno.r $points ${envs[$i]} $out -b ${bands[$i]} -c ${colnames[$i]}
     python3 gee_anno.py $points $out $gen ${envs[$i]} ${colnames[$i]} ${bands[$i]} #&> logs/GEE_anno.log
   done
 

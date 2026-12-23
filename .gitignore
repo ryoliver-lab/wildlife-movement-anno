@@ -74,4 +74,5 @@ docker-compose.local.yml
 
 data/
 anno_output*.txt
+job_output_files/
 
