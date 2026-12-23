@@ -15,7 +15,7 @@ echo db: $db
 echo table: $table
 
 # Set default for if should remove tmp files after download from GCS 
-[[ -z "$clean" ]] && clean="false"
+[[ -z "$clean" ]] && clean="true"
 
 endTx=commit
 #endTx=rollback # for testing
@@ -94,35 +94,45 @@ do
 		echo Updating the database...
 		# Note that .import loads empty fields in csv as "", not NULL
 		# So need to explicitly set these as null after loading
-		# Below it is very important for EOF to have tabs instead of spaces
 		
     #annoying but syntax highlighting does not like the set syntax
 		
 		echo Transaction will $endTx
-		
-		sqlite3 $db <<-EOF
-			begin;
-			.mode csv temp_annotated
 
-			.import $annoPF temp_annotated
+		# attribute names from the CSV header
+		IFS=, read -r -a headers < <(head -n1 "$annoPF" | tr -d '"\r')
 
-			update $table
-			set ${colnames[$i]} = t.${colnames[$i]}
-			from temp_annotated t
-			where t.anno_id = ${table}.event_id;
-      
-			# update $table
-			# set ${colnames[$i]} = t.${colnames[$i]}
-			# from temp_annotated t
-			# where t.anno_id = ${table}.animals_id_unique;
-			
-			# TODO: it is safer to set "" to null in temp table
-			#   This is because any function applied to the value might return 0 for ""
-			update $table set ${colnames[$i]} = NULL where ${colnames[$i]}='';
+		sets=""
+		nulls=""
+		for h in "${headers[@]}"; do
+			[[ ${h,,} == anno_id ]] && continue
 
-			drop table temp_annotated;
+			# add the column to the main table if it's missing
+			exists=$(sqlite3 "$db" "SELECT COUNT(*) FROM pragma_table_info('$table') WHERE lower(name) = lower('$h');")
+			(( exists )) || sqlite3 "$db" "ALTER TABLE $table ADD COLUMN \"$h\" REAL;"
 
-			${endTx};
+			sets+="${sets:+, }\"$h\" = t.\"$h\""
+			nulls+="UPDATE $table SET \"$h\" = NULL WHERE \"$h\" = '';"$'\n'
+		done
+
+		[[ -n $sets ]] || { echo "Error: no data columns in $annoPF" >&2; exit 1; }
+
+		# TODO: it is safer to set "" to null in temp table
+		#   This is because any function applied to the value might return 0 for ""
+		# Below it is very important for <<-EOF to have tabs instead of spaces for indentation
+		sqlite3 -bail "$db" <<-EOF
+			BEGIN;
+			DROP TABLE IF EXISTS temp_annotated;
+			.mode csv
+			.import "$annoPF" temp_annotated
+
+			UPDATE $table SET $sets
+			FROM temp_annotated t
+			WHERE t.anno_id = $table.event_id;
+
+			$nulls
+			DROP TABLE temp_annotated;
+			COMMIT;
 		EOF
     
 		# Cleanup
