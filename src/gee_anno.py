@@ -11,30 +11,26 @@ import glob
 import time
 import datetime
 
-# for testing:
+# FOR TESTING: define variables here that would be normally
+# defined by args passed with calling this script in workflow.sh
+# meaning do not run the chunk after that uses sys.arg if using 
+# this chunk instead
+
 # os.chdir('src/anno')
-#_datP = "projects/covid-mvmnt-2024-440720/assets/mortality/Lynx"
-#_outP = "annotated_mortality_testing/Capreolus_hfp"
-#_outP = "annotated_mortality_testing/Capreolus_elev"
-#_outP = "annotated_mortality_testing/Lynx_tmax"
-#_gen = "Lynx"
-#_env_id = "projects/HII/v1/hii"
-#_env_id = "COPERNICUS/DEM/GLO30"
-#_env_id = "ECMWF/ERA5/DAILY"
-#_col_name = "hfp"
-#_col_name = "elev"
-#_col_name = "tmax"
-#_band = "hii"
-#_band = "DEM"
-#_band = "maximum_2m_air_temperature"
+#_datP = "projects/covid-mvmnt-2024-440720/assets/mortality/Sus"
+#_outP = "annotated_sample/Sus_temp_lt_max_avg"
+#_gen = "Sus"
+#_env_id = "projects/covid-mvmnt-2024-440720/assets/temp_max_DOY_1950_1980"
+#_col_name = "temp_lt_max_avg"
+#_band = "temp_lt_max_avg"
 
 # store args as variables, starting at 1 index because 0 index is script name
-_datP = sys.argv[1]
-_outP = sys.argv[2]
-_gen = sys.argv[3]
-_env_id = sys.argv[4]
-_col_name = sys.argv[5]
-_band = sys.argv[6]
+_datP = sys.argv[1].rstrip('\r')
+_outP = sys.argv[2].rstrip('\r')
+_gen = sys.argv[3].rstrip('\r')
+_env_id = sys.argv[4].rstrip('\r')
+_col_name = sys.argv[5].rstrip('\r')
+_band = sys.argv[6].rstrip('\r')
 
 t0 = time.time()
 
@@ -158,7 +154,7 @@ for group in groups:
   # does not exist in the dataset.
   assert ptsGrp.size().getInfo() > 0, "No points in group. Cannot execute annotation."
 
-  if assetType == 'IMAGE': # examples: layer: temp_lt_avg, temp_lt_sd
+  if assetType == 'IMAGE':
     # Note that the band is selected above, when loading the layer
     anno = layer.reduceRegions(
       reducer = ee.Reducer.first().setOutputs([_col_name]),
@@ -171,7 +167,7 @@ for group in groups:
     
     # reduce bounds of layer in different ways depending on if
     # collection is a mosaic or a true imageCollection
-    if _col_name == "elev": # do not include temp_lt_avg or temp_lt_sd here bc these are Images not ImageCollections
+    if _col_name == "elev":
       layerReducedToBounds = layer.clip(ptsGrpBounds)
       # if annotating with mosaic layer, execute similar reduceRegions operation
       # as done for single image, but adjusted for mosaic
@@ -186,7 +182,7 @@ for group in groups:
       
       ptsGrp = ptsGrp.map(add_milli)
 
-      # If processing hourly layers, which we only do for temp and precip,
+      # If processing hourly layers, which we only do for concurrent temp and precip,
       # reduce the amount of images compared to each location by filtering to only hourly 
       # images 2 hours (7,200,000 milliseconds) prior to min time_start and 2 hours after the max 
       # time_end of the chunk of event points. Could use 1 hour but using safer buffer.
@@ -206,27 +202,72 @@ for group in groups:
         # images so this layer is already fast
         layerReducedToBounds = layerReducedToBounds.map(add_end_prop)
 
-      # Define a filter operation to keep only the ImageCollection images with 
-      # temporal ranges that include the timestamp of the points.
-      filter = ee.Filter.And(
-                ee.Filter.lessThanOrEquals(leftField = 'system:time_start',
-                                            rightField = _colMillis),
-                ee.Filter.greaterThan(leftField = 'system:time_end',
-                                      rightField = _colMillis))
-      
-      # apply the temporal filter to output a feature collection where each point
-      # has a new property called "features" that contains a list of all images that
-      # match temporally.
-      joined = ee.Join.saveAll('features').apply(layerReducedToBounds, ptsGrp, filter)
-      #print(joined.size().getInfo())
+      if _col_name in ("temp_lt_max_avg", "temp_lt_min_avg"):
+        # for temp min/max long-term avg and SD, the temporal filter needs to include bands within
+        # 1 week prior to DOY through 1 week after DOY for all years 1950-1980 
+        reducer = ee.Reducer.mean().combine(ee.Reducer.stdDev(),
+                                           # pass same input to both functions for mean & stdDev 
+                                            sharedInputs = True)
 
-      # assert that the size of joined is > 0
-      #assert joined.size().getInfo() > 0, "Data after filtering is of size 0"
-      
-      anno = joined.map(select_band).flatten()
+        # define function that will be iterated over each point in the group
+        def add_stats(point,
+              proj = layerReducedToBounds.first().projection(),
+              reducer = reducer):
 
-  # if the asset type is neither IMAGE nor IMAGE_COLLECTION
-  # Note: this catch is redundant, can remove
+            date = ee.Date(point.get(_colMillis))
+
+            # band names for the 15 days centered on the point
+            names = ee.List.sequence(-7, 7).map(lambda i: ee.String('DOY_').cat(
+                date.advance(i, 'day').getRelative('day', 'year').add(1).format('%d')))
+
+            def window_stats(image, reducer = reducer):
+                window = image.select(image.bandNames().filter(ee.Filter.inList('item', names)))
+                return window.reduce(reducer)  # bands: mean, stdDev
+
+            # rename bands based on _col_name
+            if _col_name == "temp_lt_max_avg":
+                new_names = ['temp_lt_max_avg', 'temp_lt_max_sd']
+            elif _col_name == "temp_lt_min_avg":
+                new_names = ['temp_lt_min_avg', 'temp_lt_min_sd']
+            else:
+                new_names = ['mean', 'stdDev']  # fallback: keep default names
+
+            stats = (layerReducedToBounds.map(window_stats).mean()
+                    .select(['mean', 'stdDev'], new_names)
+                    .reduceRegion(reducer = ee.Reducer.first(),
+                                  geometry = point.geometry(),
+                                  crs = proj))
+
+            return point.set(stats)
+
+        # the output anno is a featureCollection, just like the alternative annotation path for regular 
+        # ImageCollection layers
+        # but this wraps 2 layers: mean and stdDev, so appending 2 columns to all points in the group
+        anno = ptsGrp.map(add_stats)
+        #test = pd.DataFrame([f['properties'] for f in anno.getInfo()['features']])
+
+      # for all other ImageCollection layers that are not the long-term temp min/max avg or SD...
+      else: 
+        # Define a filter operation to keep only the ImageCollection images with 
+        # temporal ranges that include the timestamp of the points.
+        filter = ee.Filter.And(
+                  ee.Filter.lessThanOrEquals(leftField = 'system:time_start',
+                                              rightField = _colMillis),
+                  ee.Filter.greaterThan(leftField = 'system:time_end',
+                                        rightField = _colMillis))
+        
+        # apply the temporal filter to output a feature collection where each point
+        # has a new property called "features" that contains a list of all images that
+        # match temporally.
+        joined = ee.Join.saveAll('features').apply(layerReducedToBounds, ptsGrp, filter)
+        #print(joined.size().getInfo())
+
+        # assert that the size of joined is > 0
+        #assert joined.size().getInfo() > 0, "Data after filtering is of size 0"
+        
+        anno = joined.map(select_band).flatten()
+
+  # if the asset type is neither IMAGE nor IMAGE_COLLECTION...
   else:
     sys.exit(f"Invalid asset type: {assetType}")
   
@@ -234,12 +275,20 @@ for group in groups:
   # note: these will still show up in the DB as NA (since the join later with the existing 
   # event table will not include these event IDs) but may as well not save these rows to CSV...
   anno = anno.sort('anno_id').filter(ee.Filter.notNull([_col_name]))
-  
+  # test = pd.DataFrame([f['properties'] for f in anno.getInfo()['features']])
+
   # remove negative erroneous values (0's are retained)
   if _col_name != "ndvi":
     anno = anno.filter(ee.Filter.gte(_col_name, 0))
   
   fileN = f'{_gen}_{_col_name}_{group}'
+
+  # define the columns to retain, giving special attention to retain 
+  # the stdev col if doing the long-term temp min/max avg annotation
+  selectors = ['anno_id', _col_name]
+  if _col_name in ('temp_lt_max_avg', 'temp_lt_min_avg'):
+      sd_col = _col_name.replace('_avg', '_sd')
+      selectors.append(sd_col)
 
   task = ee.batch.Export.table.toCloudStorage(
           collection = anno,
@@ -247,7 +296,7 @@ for group in groups:
           bucket = _bucket,
           fileNamePrefix = os.path.join(_outP, fileN),
           fileFormat = 'csv',
-          selectors = ['anno_id', _col_name]
+          selectors = selectors
           )
   
   print("Starting task")

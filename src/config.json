@@ -7,9 +7,10 @@
   "paths": {
     "conda_env": "anno_env",
     "wd": "/app",
-    "db": "/app/data/mortality_0927.db",
-    "input_dir": "ingest_gee_mortality_1005",
-    "output_dir": "annotated_mortality_1005",
+    "db": "/app/data/____.db",
+    "table": "event",
+    "input_dir": "",
+    "output_dir": "",
     "key_file": "/app/covid-mvmnt-2024-key-file.json",
     "genera_path": "/app/ctfs/genus.txt",
     "csvP": "/app/gee_data/csvs_gee_ingest",
@@ -26,40 +27,52 @@
 
     "collections": [
       {
-        "name": "ECMWF/ERA5_LAND/HOURLY",
-        "band": "temperature_2m",
-        "colname": "temp",
+        "name": "projects/covid-mvmnt-2024-440720/assets/temp_max_DOY_1950_1980",
+        "band": "temp_lt_max_avg",
+        "colname": "temp_lt_max_avg",
+        "run": 1
+      },
+      {
+        "name": "projects/covid-mvmnt-2024-440720/assets/temp_min_DOY_1950_1980",
+        "band": "temp_lt_min_avg",
+        "colname": "temp_lt_min_avg",
         "run": 1
       },
       {
         "name": "projects/covid-mvmnt-2024-440720/assets/ml_hfp_cogs",
         "band": "mlHFI_prediction",
         "colname": "ml_hfp",
-        "run": 1
+        "run": 0
       },
       {
         "name": "MODIS/MOD09GA_006_NDVI",
         "band": "NDVI",
         "colname": "ndvi",
-        "run": 1
+        "run": 0
       },
       {
         "name": "ECMWF/ERA5_LAND/HOURLY",
         "band": "total_precipitation_hourly",
         "colname": "precip",
-        "run": 1
+        "run": 0
       },
       {
         "name": "projects/HII/v1/hii",
         "band": "hii",
         "colname": "hfp",
-        "run": 1
+        "run": 0
       },
       {
         "name": "COPERNICUS/DEM/GLO30_2024_1",
         "band": "DEM",
         "colname": "elev",
-        "run": 1
+        "run": 0
+      },
+      {
+        "name": "ECMWF/ERA5_LAND/HOURLY",
+        "band": "temperature_2m",
+        "colname": "temp",
+        "run": 0
       }
     ]
   }

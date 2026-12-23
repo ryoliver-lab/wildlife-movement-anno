@@ -1,51 +1,29 @@
 #!/bin/bash
 
-#----
-#---- Downloads annotated data from GCS and imports into local database
-#----
+# Downloads annotated data from GCS and imports into local database
 
-#eval "$(docopts -h - : "$@" <<EOF
-#Usage: import_anno.sh [options] <argv> ...
-#Options:
-#			--help     Show help options.
-#			--version  Print program version.
-#			--table=<table>    Table to load the annotations into. Matches using event_id.
-#			--clean=<clean>   If true, deletes intermediate csv files. defaults to true.
-#----
-#import_anno.sh 0.1
-#EOF
-#)"
-
-# gcsOutURL=${argv[0]}
-# annoP=${argv[1]}
-# db=${argv[2]}
-# change syntax for bash instead of zsh
-gcsOutURL=$1
-annoP=$2
-db=$3
+# if a /r follows the args (which can be a relic of OS)
+# then remove it (works in both zsh and bash)
+gcsOutURL=${1%$'\r'}
+annoP=${2%$'\r'}
+db=${3%$'\r'}
+table=${4%$'\r'}
 
 echo gcsOutURL: $gcsOutURL
 echo annoP: $annoP
 echo db: $db
+echo table: $table
 
-#TODO: pass in as a single value, not an array. For multiple, use envs.csv
-#envs=(${argv[3]})
+# Set default for if should remove tmp files after download from GCS 
+[[ -z "$clean" ]] && clean="true"
 
-#Set defaults
-[[ -z "$table" ]] && table="event"
-[[ -z "$clean" ]] && clean="false"
-
-# echo $gcsOutURL
-# echo $annoP
-# echo $db
-
-#TODO: pass in "rollback", if true, set endTx=rollback. else if empty endTx=commit
 endTx=commit
-#endTx=rollback
+#endTx=rollback # for testing
 		
 mkdir -p $annoP
 
-#---- Load variables from control files
+# Load variables from config and genera file that was 
+# created by workflow.sh based on contents of DB
 
 export genus=($(python3 -c "
 with open('$genera_path', 'r') as f:
@@ -75,15 +53,6 @@ print(' '.join(colnames))
 
 echo $colnames[@]
 
-#envs.csv
-#envs=($(mlr --csv --opprint filter '$run == 1' then cut -f env_id ctfs/env.csv | tail -n +2))
-#colnames=($(mlr --csv --opprint filter '$run == 1' then cut -f col_name ctfs/env.csv | tail -n +2))
-
-#Remove \r suffix
-#NOTE: I don't think I need these anymore when using zsh
-# studyIds=( ${studyIds[@]%$'\r'} )
-# envs=( ${envs[@]%$'\r'} )
-# colnames=( ${colnames[@]%$'\r'} )
 
 for gen in "${genus[@]}"
 do
@@ -104,14 +73,11 @@ do
 		annoPF=$annoP/${annoN}.csv
 		gcsCSV=$gcsOutURL/${annoN}/${annoN}.csv
 
-		#check here if file exists and skip if it doesn't exist
-		#https://stackoverflow.com/questions/48676712/how-to-check-if-any-given-object-exist-in-google-cloud-storage-bucket-through-ba
-		
-		#It seems zsh attemps to expand the * before sending to gsutil.
-		# Wrap this in '' so that shell will not expand it
+		# It seems zsh attemps to expand the * before sending to gcloud.
+		# Wrap this in quotes so that shell will not expand it
 		gcloud storage ls "$gcsOutURL/${annoN}/${annoN}_*.csv"
 
-		return_value=$? #returns 0 if files exist, 1 if there are no results
+		return_value=$? # returns 0 if files exist, 1 if there are no results
 
 		if [ $return_value = 1 ]; then
 			echo "$gcsCSV does not exist. Skipping."
@@ -126,44 +92,50 @@ do
     awk '(NR == 1) || (FNR > 1)' $annoP/${annoN}_*.csv > $annoPF
     
 		echo Updating the database...
-		#Note that .import loads empty fields in csv as "", not NULL
+		# Note that .import loads empty fields in csv as "", not NULL
 		# So need to explicitly set these as null after loading
-		# 
-		#Below it is very important for EOF to have tabs instead of spaces
-		#Can't get rstudio to insert tabs instead of spaces
-		#So any change to the tabs in the here file need to redo tabs in sublime text
-		# Open in Sublime Text. Click on "Tab Size: X" bottom right. Select "convert indentation to tabs"
 		
     #annoying but syntax highlighting does not like the set syntax
 		
 		echo Transaction will $endTx
-		
-		sqlite3 $db <<-EOF
-			begin;
-			.mode csv temp_annotated
 
-			.import $annoPF temp_annotated
+		# attribute names from the CSV header
+		IFS=, read -r -a headers < <(head -n1 "$annoPF" | tr -d '"\r')
 
-			update $table
-			set ${colnames[$i]} = t.${colnames[$i]}
-			from temp_annotated t
-			where t.anno_id = ${table}.event_id;
-      
-			# update $table
-			# set ${colnames[$i]} = t.${colnames[$i]}
-			# from temp_annotated t
-			# where t.anno_id = ${table}.animals_id_unique;
-			
-			# TODO: it is safter to set "" to null in temp table
-			#   This is because any function applied to the value might return 0 for ""
-			update $table set ${colnames[$i]} = NULL where ${colnames[$i]}='';
+		sets=""
+		nulls=""
+		for h in "${headers[@]}"; do
+			[[ ${h,,} == anno_id ]] && continue
 
-			drop table temp_annotated;
+			# add the column to the main table if it's missing
+			exists=$(sqlite3 "$db" "SELECT COUNT(*) FROM pragma_table_info('$table') WHERE lower(name) = lower('$h');")
+			(( exists )) || sqlite3 "$db" "ALTER TABLE $table ADD COLUMN \"$h\" REAL;"
 
-			${endTx};
+			sets+="${sets:+, }\"$h\" = t.\"$h\""
+			nulls+="UPDATE $table SET \"$h\" = NULL WHERE \"$h\" = '';"$'\n'
+		done
+
+		[[ -n $sets ]] || { echo "Error: no data columns in $annoPF" >&2; exit 1; }
+
+		# TODO: it is safer to set "" to null in temp table
+		#   This is because any function applied to the value might return 0 for ""
+		# Below it is very important for <<-EOF to have tabs instead of spaces for indentation
+		sqlite3 -bail "$db" <<-EOF
+			BEGIN;
+			DROP TABLE IF EXISTS temp_annotated;
+			.mode csv
+			.import "$annoPF" temp_annotated
+
+			UPDATE $table SET $sets
+			FROM temp_annotated t
+			WHERE t.anno_id = $table.event_id;
+
+			$nulls
+			DROP TABLE temp_annotated;
+			COMMIT;
 		EOF
     
-		#---- Cleanup
+		# Cleanup
 		
     if [ $clean = "true" ]; then
       echo "Deleting temporary csv files."
