@@ -28,6 +28,8 @@ export genera_path=$(python3 -c "import json; print(json.load(open('config.json'
 sql="SELECT DISTINCT genus
     FROM $table"
 
+# for only running one genus:
+# echo "Lynx" > $genera_path
 sqlite3 $db "$sql;" > $genera_path
 sleep 10
 
@@ -84,6 +86,29 @@ while [ $(earthengine --service_account_file="$sak" task list | grep -e "RUNNING
 done
 echo "All tasks complete for annotation. Downloading annotations to database."
 
+# usage: has_col table column
+has_col() {
+    [ "$(sqlite3 "$db" "SELECT COUNT(*) FROM pragma_table_info('$1') WHERE name = '$2';")" -gt 0 ]
+}
+
+# one time execution for these 4 column deletion to clear the columns after some test runs
+# before we do the full run's anno pull:
+if has_col $table temp_lt_max_avg; then
+    sqlite3 "$db" "ALTER TABLE $table DROP COLUMN temp_lt_max_avg;"
+fi
+
+if has_col $table temp_lt_min_avg; then
+    sqlite3 "$db" "ALTER TABLE $table DROP COLUMN temp_lt_min_avg;"
+fi
+
+if has_col $table temp_lt_min_sd; then
+    sqlite3 "$db" "ALTER TABLE $table DROP COLUMN temp_lt_min_sd;"
+fi
+
+if has_col $table temp_lt_max_sd; then
+    sqlite3 "$db" "ALTER TABLE $table DROP COLUMN temp_lt_max_sd;"
+fi
+
 # use the config to define the env columns to create prior to importing the annotations
 mapfile -t cols < <(python3 -c '
 import json
@@ -103,11 +128,6 @@ done
 
 # populate the database table with the annotations
 bash ./import_anno.sh $gcsOutURL $annoP $db $table
-
-# usage: has_col table column
-has_col() {
-    [ "$(sqlite3 "$db" "SELECT COUNT(*) FROM pragma_table_info('$1') WHERE name = '$2';")" -gt 0 ]
-}
 
 # If the event table was written with death centroids included, 
 # split them from the events and add as separate table.

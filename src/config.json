@@ -7,10 +7,10 @@
   "paths": {
     "conda_env": "anno_env",
     "wd": "/app",
-    "db": "/app/data/____.db",
+    "db": "/app/data/mortality_0927.db",
     "table": "event",
-    "input_dir": "",
-    "output_dir": "",
+    "input_dir": "ingest_gee_1228",
+    "output_dir": "annotated_mortality_1228",
     "key_file": "/app/covid-mvmnt-2024-key-file.json",
     "genera_path": "/app/ctfs/genus.txt",
     "csvP": "/app/gee_data/csvs_gee_ingest",
@@ -23,18 +23,18 @@
     "_colMillis": "millis",
     "_colTimestamp": "timestamp",
     "_colTimestamp_hfp": "timestamp_hfp",
-    "groupSize" : 10000,
+    "groupSize" : 100000,
 
     "collections": [
       {
-        "name": "projects/covid-mvmnt-2024-440720/assets/temp_max_DOY_1950_1980",
-        "band": "temp_lt_max_avg",
+        "name": "projects/covid-mvmnt-2024-440720/assets/temp_max_biweekly_1950_1980",
+        "band": "all",
         "colname": "temp_lt_max_avg",
         "run": 1
       },
       {
-        "name": "projects/covid-mvmnt-2024-440720/assets/temp_min_DOY_1950_1980",
-        "band": "temp_lt_min_avg",
+        "name": "projects/covid-mvmnt-2024-440720/assets/temp_min_biweekly_1950_1980",
+        "band": "all",
         "colname": "temp_lt_min_avg",
         "run": 1
       },
