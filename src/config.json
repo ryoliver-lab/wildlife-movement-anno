@@ -23,7 +23,7 @@
     "_colMillis": "millis",
     "_colTimestamp": "timestamp",
     "_colTimestamp_hfp": "timestamp_hfp",
-    "groupSize" : 100000,
+    "groupSize" : 10000,
 
     "collections": [
       {

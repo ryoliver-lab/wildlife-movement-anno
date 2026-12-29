@@ -21,7 +21,7 @@ import datetime
 # _gen = "Lynx"
 # _env_id = "projects/covid-mvmnt-2024-440720/assets/temp_max_biweekly_1950_1980"
 # _col_name = "temp_lt_max_avg"
-#_band = 
+# _band = "all"
 
 # store args as variables, starting at 1 index because 0 index is script name
 _datP = sys.argv[1].rstrip('\r')
@@ -175,32 +175,33 @@ for group in groups:
       else:
           new_names = ['mean', 'stdDev']
 
-      # need to define a NA value, so use -9999 for now, bc filling the gaps retains 
-      # valid DOYs at that pixel, but later we remove these when we define the anno FeatureCollection
-      arrays = (layer.select('mean_.*').unmask(-9999).toArray().rename('mean_arr')
-                .addBands(layer.select('sd_.*').unmask(-9999).toArray().rename('sd_arr')))
+      def annotate(f, 
+                   new_names = new_names,
+                   proj = proj):
 
-      sampled = arrays.reduceRegions(
-          collection = ptsGrp,
-          reducer = ee.Reducer.first().forEach(['mean_arr', 'sd_arr']),
-          crs = proj['crs'],
-          crsTransform = proj['transform']
-          #tileScale = 4 # TODO: inc this if still getting OOM
-      )
+          # iterate over points (f) which is slower but efficient enough since vals are precomputed
+          doy = (ee.Date(f.get(_colMillis))
+                .getRelative('day', 'year')  # 0-based DOY, not like the pre-computed layer that is 1-based
+                .add(1)                      # make it 1-based to match assets bands
+                .min(365)                    # treat DOY 366 as 365 cause precomputed layer doesn't account for leap yr day 366
+                .format('%d'))               # convert number --> string
 
-      def pick_doy(f,
-                   new_names = new_names):
-          date = ee.Date(f.get(_colMillis))
-          idx = date.getRelative('day', 'year').min(364)  # 0-based; day 366 -> 365
-          keep = f.propertyNames().removeAll(['mean_arr', 'sd_arr'])
-          return (f.select(keep)
-                  .set(new_names[0], ee.Array(f.get('mean_arr')).get([idx]))
-                  .set(new_names[1], ee.Array(f.get('sd_arr')).get([idx])))
+          img = layer.select(
+              # pick the two bands for this DOY, example mean_32 and sd_32
+              ee.List([ee.String('mean_').cat(doy), ee.String('sd_').cat(doy)]),
+              ee.List(new_names))
 
-      # remove placeholder -9999 values we created as placeholders for NA
-      anno = sampled.map(pick_doy).filter(ee.Filter.neq(new_names[0], -9999))
-#       test = ee.data.computeFeatures({ 'expression': anno.limit(10),
-#                                        'fileFormat': 'PANDAS_DATAFRAME'})
+          values = img.reduceRegion(
+              reducer=ee.Reducer.first(),
+              geometry=f.geometry(),
+              crs=proj['crs'],
+              crsTransform=proj['transform'])
+
+          return f.set(values)
+
+      anno = ptsGrp.map(annotate)
+      # test = ee.data.computeFeatures({ 'expression': anno.limit(10),
+      #                                  'fileFormat': 'PANDAS_DATAFRAME'})
 
     else: # if band is and Image but not my custom LT temp min/max images...
         # Note that the band is selected above, when loading the layer
