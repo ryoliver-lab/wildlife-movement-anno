@@ -16,13 +16,12 @@ import datetime
 # meaning do not run the chunk after that uses sys.arg if using 
 # this chunk instead
 
-# os.chdir('src/anno')
-#_datP = "projects/covid-mvmnt-2024-440720/assets/mortality/Sus"
-#_outP = "annotated_sample/Sus_temp_lt_max_avg"
-#_gen = "Sus"
-#_env_id = "projects/covid-mvmnt-2024-440720/assets/temp_max_DOY_1950_1980"
-#_col_name = "temp_lt_max_avg"
-#_band = "temp_lt_max_avg"
+# _datP = "projects/covid-mvmnt-2024-440720/assets/mortality/Lynx"
+# _outP = "annotated_sample/Lynx_temp_lt_max_avg"
+# _gen = "Lynx"
+# _env_id = "projects/covid-mvmnt-2024-440720/assets/temp_max_biweekly_1950_1980"
+# _col_name = "temp_lt_max_avg"
+#_band = 
 
 # store args as variables, starting at 1 index because 0 index is script name
 _datP = sys.argv[1].rstrip('\r')
@@ -112,8 +111,14 @@ print(f"Setting up annotation tasks for {_col_name}")
 assetType = ee.data.getAsset(_env_id)['type']
 
 # load GEE asset
-if(assetType=='IMAGE'):
-    layer = ee.Image(_env_id).select([_band])
+if(assetType == 'IMAGE'):
+    if _col_name in ("temp_lt_max_avg", "temp_lt_min_avg"):
+      # need to keep all 730 bands, since they represent 365 day-2-wk-avgs
+      # and their standard deviations for the next 365 bands
+      layer = ee.Image(_env_id)
+
+    else:
+      layer = ee.Image(_env_id).select([_band])
 elif (assetType=='IMAGE_COLLECTION'):
     if _col_name == "elev":
         # DEM is timeless for our purposes so combine into one layer 
@@ -155,12 +160,56 @@ for group in groups:
   assert ptsGrp.size().getInfo() > 0, "No points in group. Cannot execute annotation."
 
   if assetType == 'IMAGE':
-    # Note that the band is selected above, when loading the layer
-    anno = layer.reduceRegions(
-      reducer = ee.Reducer.first().setOutputs([_col_name]),
-      collection = ptsGrp,
-      scale = layer.projection().nominalScale()
-    )
+
+    # still need timestamp col to extract DOY
+    _timestamp = _colTimestamp
+    ptsGrp = ptsGrp.map(add_milli)
+
+    if _col_name in ("temp_lt_max_avg", "temp_lt_min_avg"):
+      proj = layer.select(0).projection().getInfo()
+
+      if _col_name == "temp_lt_max_avg":
+          new_names = ['temp_lt_max_avg', 'temp_lt_max_sd']
+      elif _col_name == "temp_lt_min_avg":
+          new_names = ['temp_lt_min_avg', 'temp_lt_min_sd']
+      else:
+          new_names = ['mean', 'stdDev']
+
+      # need to define a NA value, so use -9999 for now, bc filling the gaps retains 
+      # valid DOYs at that pixel, but later we remove these when we define the anno FeatureCollection
+      arrays = (layer.select('mean_.*').unmask(-9999).toArray().rename('mean_arr')
+                .addBands(layer.select('sd_.*').unmask(-9999).toArray().rename('sd_arr')))
+
+      sampled = arrays.reduceRegions(
+          collection = ptsGrp,
+          reducer = ee.Reducer.first().forEach(['mean_arr', 'sd_arr']),
+          crs = proj['crs'],
+          crsTransform = proj['transform']
+          #tileScale = 4 # TODO: inc this if still getting OOM
+      )
+
+      def pick_doy(f,
+                   new_names = new_names):
+          date = ee.Date(f.get(_colMillis))
+          idx = date.getRelative('day', 'year').min(364)  # 0-based; day 366 -> 365
+          keep = f.propertyNames().removeAll(['mean_arr', 'sd_arr'])
+          return (f.select(keep)
+                  .set(new_names[0], ee.Array(f.get('mean_arr')).get([idx]))
+                  .set(new_names[1], ee.Array(f.get('sd_arr')).get([idx])))
+
+      # remove placeholder -9999 values we created as placeholders for NA
+      anno = sampled.map(pick_doy).filter(ee.Filter.neq(new_names[0], -9999))
+#       test = ee.data.computeFeatures({ 'expression': anno.limit(10),
+#                                        'fileFormat': 'PANDAS_DATAFRAME'})
+
+    else: # if band is and Image but not my custom LT temp min/max images...
+        # Note that the band is selected above, when loading the layer
+        anno = layer.reduceRegions(
+          reducer = ee.Reducer.first().setOutputs([_col_name]),
+          collection = ptsGrp,
+          scale = layer.projection().nominalScale()
+        )
+
   elif assetType == 'IMAGE_COLLECTION':
     # define bounding box of points
     ptsGrpBounds = ptsGrp.geometry().bounds()
@@ -201,50 +250,6 @@ for group in groups:
         # no need to add the filter for the min_ms & max_ms cause there are only ~20 annual
         # images so this layer is already fast
         layerReducedToBounds = layerReducedToBounds.map(add_end_prop)
-
-      if _col_name in ("temp_lt_max_avg", "temp_lt_min_avg"):
-        # for temp min/max long-term avg and SD, the temporal filter needs to include bands within
-        # 1 week prior to DOY through 1 week after DOY for all years 1950-1980 
-        reducer = ee.Reducer.mean().combine(ee.Reducer.stdDev(),
-                                           # pass same input to both functions for mean & stdDev 
-                                            sharedInputs = True)
-
-        # define function that will be iterated over each point in the group
-        def add_stats(point,
-              proj = layerReducedToBounds.first().projection(),
-              reducer = reducer):
-
-            date = ee.Date(point.get(_colMillis))
-
-            # band names for the 15 days centered on the point
-            names = ee.List.sequence(-7, 7).map(lambda i: ee.String('DOY_').cat(
-                date.advance(i, 'day').getRelative('day', 'year').add(1).format('%d')))
-
-            def window_stats(image, reducer = reducer):
-                window = image.select(image.bandNames().filter(ee.Filter.inList('item', names)))
-                return window.reduce(reducer)  # bands: mean, stdDev
-
-            # rename bands based on _col_name
-            if _col_name == "temp_lt_max_avg":
-                new_names = ['temp_lt_max_avg', 'temp_lt_max_sd']
-            elif _col_name == "temp_lt_min_avg":
-                new_names = ['temp_lt_min_avg', 'temp_lt_min_sd']
-            else:
-                new_names = ['mean', 'stdDev']  # fallback: keep default names
-
-            stats = (layerReducedToBounds.map(window_stats).mean()
-                    .select(['mean', 'stdDev'], new_names)
-                    .reduceRegion(reducer = ee.Reducer.first(),
-                                  geometry = point.geometry(),
-                                  crs = proj))
-
-            return point.set(stats)
-
-        # the output anno is a featureCollection, just like the alternative annotation path for regular 
-        # ImageCollection layers
-        # but this wraps 2 layers: mean and stdDev, so appending 2 columns to all points in the group
-        anno = ptsGrp.map(add_stats)
-        #test = pd.DataFrame([f['properties'] for f in anno.getInfo()['features']])
 
       # for all other ImageCollection layers that are not the long-term temp min/max avg or SD...
       else: 

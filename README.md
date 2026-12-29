@@ -44,7 +44,7 @@ Order of operations orchestrated by `workflow.sh`:
 
 ### Config
 
-- modify the config as necessary, such as environmental layers and the names of the bucket subdirectories
+- modify the config as necessary, such as environmental layers, bands, and the names of the bucket subdirectories
 
 ### Database
 
@@ -121,7 +121,9 @@ projects/covid-mvmnt-2024-440720/assets/ml_hfp_cogs| mlHFI_prediction | 0 (only 
 
 ### Notes
 
-At the end of `workflow.sh` after all the annotation has completed and been merged into the event table, there are a few SQLite commands that do some housekeeping for attributes that are specific to our mortality workflow. If the columns referenced are not present, such as `time_to_death`, these commands will not error. 
+- At the end of `workflow.sh` after all the annotation has completed and been merged into the event table, there are a few SQLite commands that do some housekeeping for attributes that are specific to our mortality workflow. If the columns referenced are not present, such as `time_to_death`, these commands will not error. 
+
+- If annotating with custom layers `temp_max_lt_avg` or `temp_min_lt_avg`, the value for band in the config must be `all` because we must retain all 760 bands of the custom `Image` asset
 
 ### Creating your own GEE Assets
 
