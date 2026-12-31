@@ -23,10 +23,9 @@ Order of operations orchestrated by `workflow.sh`:
 
   - Optional: see [Google's documentation](https://docs.cloud.google.com/billing/docs/how-to/create-billing-account)
   - Navigate [here](https://console.cloud.google.com/billing) and select Create Account
-    - Create an `individual` account rather than a `business` account if necessary and permitted
-    - Note: the account will not be charged as long as you stay within your free storage and compute limits.
-  - Link the project to the billing account 
-  - Recommended: [Set up a ~$10 budget alert](https://docs.cloud.google.com/billing/docs/how-to/create-billing-account#set-up-budgets) to track your spending so you never get charged any significant amount
+    - If your organization allows you to create an institutional or business account to link with your project, select that option, otherwise create a personal billing account but some organizations may have restrictions on linkng personal billing accounts to institutional projects. At UCSB you can request a purchase order within your department to establish an institutional billing account.
+    - Note: the account will not be charged as long as you stay within your free storage and compute limits
+  - Recommended: Set up a ~$10 [budget alert](https://docs.cloud.google.com/billing/docs/how-to/create-billing-account#set-up-budgets) to track your spending
   
 **3. Create a service account associated with your new project**
 
@@ -36,22 +35,23 @@ Order of operations orchestrated by `workflow.sh`:
 **4. Add a service account key**
 
   - This can be done in the command line, as described in Google's documentation, but it is simpler to do in the browser.
-  - In the [Google Cloud Console](https://console.cloud.google.com), navigate to the Service Accounts tab in the left panel, then click the email for the service account. Select the Keys tab or the three vertcial dots on the right and select "Add key" and download the json file. See [Google's documentation](https://cloud.google.com/iam/docs/keys-create-delete#creating). This key allows for authentication within scripts without user input. You can only download a key one time, so pay attention to where you store the file.
+  - In the [Google Cloud Console](https://console.cloud.google.com), navigate to the Service Accounts tab in the left panel, then click the email for the service account. Select the Keys tab or the three vertcial dots on the right and select "Add key" and download the json file. See [Google's documentation](https://cloud.google.com/iam/docs/keys-create-delete#creating). This key allows for authentication within scripts without user input and should be stored somewhere safe on your machine. 
   
 **5. Add permission to access project's assets**
 
+ - Assets are the intermediate form of the input data, essentially converting the data you uploaded to your bucket into a readable format for the annotation step. So if you upload new data to your bucket, the assets will also need to be updated. While the console can be helpful for viewing, deleting, and uploading assets manually if you are logged into your project in the browser, the workflow does the upload programmatically so you need to set permissions in advance.
  - In the console, navigate to the Service Account tab in the left panel and click the email for the service account. Select the Permissions tab, then select Manage Access. Add a role for `Earth Engine Resource Admin`
- - If your account requires more permissions, you can return here later to add them. 
+ - If your account requires more permissions, you can always return here later to add them. Errors occur if permissions are not in place, such as claims that a file in your bucket is not readable. There are tons of permissions and their meanings are confusing, so Googling the situation is the best solution in these cases. I have found that adding a few extra permissions is not harmful, but be careful to not make everything public.
  
-**6.  Create a bucket in [Google Cloud Storage](https://console.cloud.google.com/storage) linked to a billing account** 
-  - When prompted to link your billing account, you may be restricted from using a personal account if your project is registered under UCSB or other institution. Through UCSB you can request a purchase order within your department to establish an institutional billing account.
-  - In your bucket, create two subdirectories, one for storing GPS data pre-annotation, and the other for storing the annotated GPS data
+**6.  Create a bucket in [Google Cloud Storage](https://console.cloud.google.com/storage) linked to the billing account** 
+  - As noted above in step 2: When prompted to link your billing account, you may be restricted from using a personal account if your project is registered under UCSB or other institution.
+  - In your bucket, create two subdirectories, one for storing GPS data pre-annotation, and the other for storing the annotated GPS data. The names don't matter as long as you correctly enter them in the config.
   - Add roles for your bucket: On the homepage for your bucket, navigate to the Permissions tab and select Grant Access. Enter your service account email in the box labeled "New principals" and assign the following four roles: `Storage Admin`, `Storage Object Admin`, `Storage Object Creator`, `Storage Object Viewer`
-  - Note on billing: small charges will incur if you store a large amount of data in your bucket permanently. It is recommeneded to delete old ingested and annotated CSVs immediately after they have been imported into the database.
+  - Note on billing: charges will incur if you store a large amount of data in your bucket. It is recommended to delete old ingested and annotated CSVs immediately after they have been imported into the database. There is an option to set up a soft delete policy.
 
 ### Config
 
-- modify the config as necessary, such as environmental layers, bands, and the names of the bucket subdirectories
+Modify the config as necessary, such as the name of your database, environmental layers, bands, and bucket subdirectories.
 
 ### Database
 
@@ -94,8 +94,9 @@ To run the container with Apptainer:
 
 - push the built Docker image to DockerHub with `docker login` then `docker push username/wildlife-movement-anno:latest`
 - `module load apptainer`
-- pull the `.sif` file with `apptainer pull --docker-login {workflow}.sif docker://username/wildlife-movement-anno:latest`
-- if working on an HPC, unpack the file with `apptainer build --sandbox ./{workflow}_sandbox/ ./{workflow}.sif`
+- Pull the `.sif` file with `apptainer pull --docker-login {workflow}.sif docker://username/wildlife-movement-anno:latest`
+- Unpack the file with `apptainer build --sandbox ./{workflow}_sandbox/ ./{workflow}.sif`
+  - Note that on HPC, unpacking may only be executed on the login nodes. This step may take several minutes.
 - launch the container with `apptainer exec` replacing docker run in the chunk above
 
 ### System Requirements
