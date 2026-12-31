@@ -1,11 +1,11 @@
-# Environmental Annotation for Movement Database via Google Earth Engine
+# Environmental Annotation for Wildlife Movement Databases via Google Earth Engine
 
 Annotate wildlife movement tracks with environmental layers from Google Earth Engine using a built Docker image. 
 
 Order of operations orchestrated by `workflow.sh`:
 
 1. `gee_ingest.sh` - sends local data to bucket
-2. `anno_gee.sh` - iterates each combination of input location data & GEE annotation layers
+2. `anno_gee.sh` - iterates each combination of input point data & GEE annotation layers
 3. `gee_anno.py` - executes annotation via GEE
 4. `import_anno.sh` - pulls annotations into local database
 
